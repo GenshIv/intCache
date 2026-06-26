@@ -4,6 +4,7 @@
 package intHache
 
 import (
+	"encoding/binary"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -19,6 +20,14 @@ const (
 // ============================================================================
 // MODE 2: Standalone Stateless Functions (Zero-Memory Footprint)
 // ============================================================================
+
+func Sum128(data []byte) (res [2]uint64) {
+
+	res[0] = uint64(Sum(data))
+	res[1] = uint64(SumLite(data))
+
+	return
+}
 
 // Sum computes the int64 hash of a byte slice using block-wise binary mixing.
 // It runs completely on the stack and holds zero persistent memory.
@@ -53,6 +62,46 @@ func Sum(data []byte) int64 {
 	hash ^= hash >> 33
 
 	return int64(hash)
+}
+
+func SumLite(data []byte) uint64 {
+	const (
+		seed uint64 = 0x9e3779b185ebca87
+		mix  uint64 = 0xc2b2ae3d27d4eb4f
+	)
+
+	h := seed
+	n := len(data)
+
+	for len(data) >= 8 {
+		v := binary.LittleEndian.Uint64(data)
+
+		v ^= v >> 30
+		v *= mix
+		v ^= v >> 27
+
+		h ^= v
+		h *= 0x9e3779b185ebca87
+
+		data = data[8:]
+	}
+
+	var tail uint64
+	for i, b := range data {
+		tail |= uint64(b) << (8 * i)
+	}
+
+	h ^= tail
+	h ^= uint64(n) * mix
+
+	// final avalanche
+	h ^= h >> 33
+	h *= 0xff51afd7ed558ccd
+	h ^= h >> 33
+	h *= 0xc4ceb9fe1a85ec53
+	h ^= h >> 33
+
+	return h
 }
 
 // SumString computes the int64 hash of a string natively without heap allocations.
