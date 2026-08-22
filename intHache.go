@@ -5,6 +5,7 @@ package intHache
 
 import (
 	"encoding/binary"
+	"math/bits"
 	"sync"
 	"sync/atomic"
 	"unsafe"
@@ -21,12 +22,104 @@ const (
 // MODE 2: Standalone Stateless Functions (Zero-Memory Footprint)
 // ============================================================================
 
-func Sum128(data []byte) (res [2]uint64) {
+type Key128 [2]uint64
 
-	res[0] = uint64(Sum(data))
-	res[1] = uint64(SumLite(data))
+func Sum128(data []byte) Key128 {
+	const (
+		seed1 uint64 = 0x243f6a8885a308d3
+		seed2 uint64 = 0x13198a2e03707344
 
-	return
+		c1 uint64 = 0x9e3779b185ebca87
+		c2 uint64 = 0xc2b2ae3d27d4eb4f
+	)
+
+	h1 := seed1
+	h2 := seed2
+
+	n := len(data)
+
+	// 16 bytes per iteration.
+	for len(data) >= 16 {
+		a := binary.LittleEndian.Uint64(data)
+		b := binary.LittleEndian.Uint64(data[8:])
+
+		// First stream.
+		h1 ^= a
+		h1 *= c1
+		h1 = bits.RotateLeft64(h1, 27)
+
+		h1 ^= b
+		h1 *= c2
+		h1 = bits.RotateLeft64(h1, 31)
+
+		// Second stream deliberately mixes in the blocks
+		// in the opposite order and uses different constants.
+		h2 ^= b
+		h2 *= c2
+		h2 = bits.RotateLeft64(h2, 29)
+
+		h2 ^= a
+		h2 *= c1
+		h2 = bits.RotateLeft64(h2, 33)
+
+		data = data[16:]
+	}
+
+	// 8-byte tail.
+	if len(data) >= 8 {
+		v := binary.LittleEndian.Uint64(data)
+
+		h1 ^= v
+		h1 *= c1
+		h1 = bits.RotateLeft64(h1, 27)
+
+		h2 ^= v
+		h2 *= c2
+		h2 = bits.RotateLeft64(h2, 31)
+
+		data = data[8:]
+	}
+
+	// Remaining 0..7 bytes.
+	if len(data) != 0 {
+		var v uint64
+
+		for i, b := range data {
+			v |= uint64(b) << (8 * i)
+		}
+
+		h1 ^= v
+		h1 *= c2
+		h1 = bits.RotateLeft64(h1, 31)
+
+		h2 ^= v
+		h2 *= c1
+		h2 = bits.RotateLeft64(h2, 27)
+	}
+
+	// Length is important, especially for inputs with common prefixes.
+	h1 ^= uint64(n) * c1
+	h2 ^= uint64(n) * c2
+
+	// Final avalanche #1.
+	h1 ^= h1 >> 33
+	h1 *= 0xff51afd7ed558ccd
+	h1 ^= h1 >> 33
+	h1 *= 0xc4ceb9fe1a85ec53
+	h1 ^= h1 >> 33
+
+	// Final avalanche #2, deliberately different.
+	h2 ^= h2 >> 29
+	h2 *= 0x165667919e3779f9
+	h2 ^= h2 >> 32
+	h2 *= 0x85ebca77c2b2ae63
+	h2 ^= h2 >> 29
+
+	// Cross-mix the two states once at the end.
+	h1 ^= bits.RotateLeft64(h2, 17)
+	h2 ^= bits.RotateLeft64(h1, 41)
+
+	return Key128{h1, h2}
 }
 
 // Sum computes the int64 hash of a byte slice using block-wise binary mixing.
