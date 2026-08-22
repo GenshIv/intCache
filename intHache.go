@@ -113,6 +113,15 @@ func SumString(s string) int64 {
 	return Sum(data)
 }
 
+// SumString computes the int64 hash of a string natively without heap allocations.
+func SumString128(s string) [2]uint64 {
+	if s == "" {
+		return [2]uint64{}
+	}
+	data := unsafe.Slice(unsafe.StringData(s), len(s))
+	return Sum128(data)
+}
+
 // ============================================================================
 // MODE 1: Stateful High-Load Pipeline Engine (Infrastructure Mode)
 // ============================================================================
